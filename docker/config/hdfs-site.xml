@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+<configuration>
+  <!-- Copies of each block. Set to your number of workers (max 3). With one copy on
+       every worker, any worker can process any block locally (no network reads). -->
+  <property>
+    <name>dfs.replication</name>
+    <value>3</value>
+  </property>
+  <!-- 64 MB blocks (default is 128 MB). Smaller blocks = more map tasks for the
+       same file = more parallel work. Keep the SAME value in every experiment. -->
+  <property>
+    <name>dfs.blocksize</name>
+    <value>64m</value>
+  </property>
+  <!-- NameNode metadata (the "map" of which block is where). -->
+  <property>
+    <name>dfs.namenode.name.dir</name>
+    <value>file:///opt/hadoop_data/namenode</value>
+  </property>
+  <!-- The actual data blocks stored on this machine. -->
+  <property>
+    <name>dfs.datanode.data.dir</name>
+    <value>file:///opt/hadoop_data/datanode</value>
+  </property>
+  <!-- Docker: let DataNodes register even if reverse-DNS of their IP looks different. -->
+  <property>
+    <name>dfs.namenode.datanode.registration.ip-hostname-check</name>
+    <value>false</value>
+  </property>
+</configuration>

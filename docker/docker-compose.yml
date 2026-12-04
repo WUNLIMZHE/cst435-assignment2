@@ -1,0 +1,65 @@
+# A Hadoop cluster in containers: 1 master + 3 workers on one computer.
+#
+#   docker compose up -d --build                    # start everything
+#   docker compose up -d --build master worker1     # start only master + 1 worker
+#   docker compose exec master bash                 # open a shell on the master
+#   docker compose down                             # stop (keeps HDFS data)
+#   docker compose down -v                          # stop AND delete HDFS data
+#
+# Each worker is limited to 2 CPUs and 3 GB RAM so it behaves like a small,
+# separate computer. Docker needs about 11 GB of RAM for all four containers
+# (Mac: Docker Desktop > Settings > Resources; Windows: memory= in .wslconfig,
+# see GUIDE.md Stage 0.1). With less, start only master worker1 worker2.
+name: hadoop
+
+x-hadoop-node: &hadoop-node
+  build: .
+  image: hadoop-assignment:3.4.3
+
+x-worker: &worker
+  <<: *hadoop-node
+  environment:
+    HADOOP_ROLE: worker
+  cpus: 2
+  mem_limit: 3g
+  depends_on:
+    - master
+
+services:
+  master:
+    <<: *hadoop-node
+    hostname: master
+    environment:
+      HADOOP_ROLE: master
+    mem_limit: 3g
+    ports:
+      - "9870:9870"     # HDFS web UI      -> http://localhost:9870
+      - "8088:8088"     # YARN web UI      -> http://localhost:8088
+      - "19888:19888"   # Job history UI   -> http://localhost:19888
+    volumes:
+      - master-data:/opt/hadoop_data
+      - ../wordcount:/home/hadoop/wordcount   # your code + data, shared with your laptop
+
+  worker1:
+    <<: *worker
+    hostname: worker1
+    volumes:
+      - worker1-data:/opt/hadoop_data
+
+  worker2:
+    <<: *worker
+    hostname: worker2
+    volumes:
+      - worker2-data:/opt/hadoop_data
+
+  worker3:
+    <<: *worker
+    hostname: worker3
+    volumes:
+      - worker3-data:/opt/hadoop_data
+
+volumes:
+  master-data:
+  worker1-data:
+  worker2-data:
+  worker3-data:

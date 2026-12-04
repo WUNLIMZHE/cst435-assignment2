@@ -1,0 +1,19 @@
+# Generated input data - rebuild with generate_data.py (same seed = same files)
+wordcount/data/
+
+# Per-machine run output (copy finished results into results/ instead)
+wordcount/results.csv
+wordcount/local_output.txt
+wordcount/*_result.txt
+
+# Never commit cloud keys or passwords
+*.pem
+*.key
+.env
+
+# Python / OS / editor clutter
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+.vscode/

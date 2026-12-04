@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+<!-- SINGLE NODE: everything runs on this one machine (localhost). -->
+<configuration>
+  <!-- Address of the HDFS NameNode. Every Hadoop command uses this to find HDFS. -->
+  <property>
+    <name>fs.defaultFS</name>
+    <value>hdfs://localhost:9000</value>
+  </property>
+  <!-- Where Hadoop keeps temporary files. -->
+  <property>
+    <name>hadoop.tmp.dir</name>
+    <value>/opt/hadoop_data/tmp</value>
+  </property>
+</configuration>

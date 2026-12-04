@@ -1,0 +1,13 @@
+# Add these lines to /etc/hosts on EVERY machine (master and all workers):
+#     sudo nano /etc/hosts
+# Use YOUR machines' IP addresses (find them with:  ip -4 addr  or  hostname -I).
+# For cloud VMs use the PRIVATE IPs.
+#
+# ALSO: delete or comment out the line that looks like
+#     127.0.1.1   master        (or worker1, ...)
+# otherwise the NameNode listens only on 127.0.1.1 and workers cannot reach it.
+
+192.168.56.10   master
+192.168.56.11   worker1
+192.168.56.12   worker2
+192.168.56.13   worker3

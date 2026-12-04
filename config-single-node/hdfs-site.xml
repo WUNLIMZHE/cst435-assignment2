@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+<configuration>
+  <!-- Only one DataNode exists, so only one copy of each block is possible. -->
+  <property>
+    <name>dfs.replication</name>
+    <value>1</value>
+  </property>
+  <!-- 64 MB blocks (default is 128 MB). Smaller blocks = more map tasks for the
+       same file = more parallel work. Keep the SAME value in every experiment. -->
+  <property>
+    <name>dfs.blocksize</name>
+    <value>64m</value>
+  </property>
+  <!-- NameNode metadata (the "map" of which block is where). -->
+  <property>
+    <name>dfs.namenode.name.dir</name>
+    <value>file:///opt/hadoop_data/namenode</value>
+  </property>
+  <!-- The actual data blocks stored on this machine. -->
+  <property>
+    <name>dfs.datanode.data.dir</name>
+    <value>file:///opt/hadoop_data/datanode</value>
+  </property>
+</configuration>

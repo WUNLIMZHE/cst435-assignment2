@@ -1,0 +1,15 @@
+# Keep Linux line endings for everything that runs on Linux,
+# even when the repo is cloned with Git for Windows.
+* text=auto
+*.sh        text eol=lf
+*.py        text eol=lf
+*.xml       text eol=lf
+*.yml       text eol=lf
+*.md        text eol=lf
+Dockerfile  text eol=lf
+workers     text eol=lf
+*.example   text eol=lf
+*.png       binary
+*.jpg       binary
+*.docx      binary
+*.pdf       binary
