@@ -8,6 +8,7 @@ This step-by-step guide is for CST435 Assignment 2. You'll go through the follow
 4. **Stage 4:** time the runs and compare them. This comparison is what the assignment asks for.
 
 **Appendix A** does Stages 2–4 with **Docker containers** instead of separate machines.
+**Appendix B** builds the whole multi-node cluster on **Google Cloud with one command**. Every VM installs and starts Hadoop by itself.
 
 > **On a Windows laptop?** Do **[Stage 0.1 — Windows users](#01-windows-users-set-up-linux-first)** first. You'll run everything inside Ubuntu on WSL2, and the rest of the guide then works as written.
 
@@ -38,10 +39,16 @@ hadoop-kit/
 │   ├── generate_data.py      <- makes big text files (MBs to GBs) for timing tests
 │   ├── local_baseline.sh     <- runs mapper|sort|reducer with NO Hadoop (baseline time)
 │   ├── run_wordcount.sh      <- runs the job on Hadoop, times it, logs to results.csv
-│   └── set_workers.sh        <- (multi-node) choose how many workers do the computing
+│   ├── set_workers.sh        <- (multi-node) choose how many workers do the computing
+│   ├── experiments.sh        <- (Google Cloud) runs every configuration 3 times; resumable
+│   └── analyze_results.py    <- averages runs, speedup/efficiency table + chart for the report
 ├── config-single-node/       <- Hadoop config for Stage 2
 ├── config-multi-node/        <- Hadoop config for Stage 3 (+ workers, hosts.example)
-└── docker/                   <- Appendix A: Dockerfile, docker-compose.yml, configs
+├── docker/                   <- Appendix A: Dockerfile, docker-compose.yml, configs
+└── gcp/                      <- Appendix B: one-command cluster on Google Cloud
+    ├── deploy.sh             <-   creates the VMs, firewall rules and cluster SSH key
+    ├── startup.sh            <-   runs on every VM at every boot: installs + starts Hadoop
+    └── cluster.sh            <-   status / log / ssh / ui / results / stop / start / destroy
 ```
 
 > **Using Git?** The included `.gitignore` leaves out `wordcount/data/`, which you can rebuild at any time with `generate_data.py` (the same seed gives the same files), and the per-machine `wordcount/results.csv`. When an experiment is finished, copy the CSV into a `results/` folder under a clear name, such as `results/laptop-cluster.csv`, and commit that. Clone the repo **inside Ubuntu** (`cd ~ && git clone ...`), not onto `C:\`.
@@ -56,7 +63,7 @@ hadoop-kit/
 | Stage 2 | **One** Ubuntu machine: WSL2 on Windows, a VM (VirtualBox, VMware, UTM on Mac), or a cloud VM. At least 2 CPUs, 4 GB RAM and 20 GB disk |
 | Stage 3 | **Two to four** Ubuntu machines that can reach each other over a network, each at least the Stage 2 size: group members' laptops, VMs or cloud VMs. The plan below uses **4: one master and three workers** |
 
-> **Tip for groups:** the easiest real multi-computer setup is **one laptop per group member**. On Windows 11 laptops, WSL2 can do this with "mirrored networking" ([3.1](#31-put-the-machines-on-one-network)). Cloud VMs bought with student credits also work well.
+> **Tip for groups:** the easiest real multi-computer setup is **Google Cloud with one command** ([Appendix B](#appendix-b--google-cloud-the-whole-cluster-with-one-command)): identical VMs, nothing to install on your laptops, and a few dollars of free-trial credit. The free alternative is **one laptop per group member**. On Windows 11 laptops, WSL2 can do this with "mirrored networking" ([3.1](#31-put-the-machines-on-one-network)).
 
 ### 0.1 Windows users: set up Linux first
 
@@ -226,7 +233,7 @@ Windows editors can save files with Windows line endings (CRLF), which break scr
 |---|---|
 | Stage 1 (test without Hadoop) | Ubuntu-24.04 terminal |
 | Stage 2 (single node) | Ubuntu-24.04 terminal |
-| Stage 3 (multiple computers) | **Option A:** group members' Windows 11 laptops with WSL2 mirrored networking ([3.1](#31-put-the-machines-on-one-network)). **Option B:** an Ubuntu VirtualBox VM on each laptop, bridged to Wi-Fi (also works on Windows 10). **Option C:** cloud VMs, logged in to with `ssh` from Windows Terminal. **Option D:** Docker (Appendix A) on a 16 GB+ laptop |
+| Stage 3 (multiple computers) | **Easiest:** Google Cloud VMs set up by one command ([Appendix B](#appendix-b--google-cloud-the-whole-cluster-with-one-command)), run from Cloud Shell in your browser. **Or:** group members' Windows 11 laptops with WSL2 mirrored networking, or an Ubuntu VirtualBox VM on each laptop ([3.1](#31-put-the-machines-on-one-network)), or Docker (Appendix A) on a 16 GB+ laptop |
 | Stage 4 (comparison) | Wherever your Stage 2 and Stage 3 clusters run |
 
 The web pages (http://localhost:9870, http://localhost:8088) open in your normal Windows browser for both WSL2 and Docker.
@@ -244,17 +251,21 @@ cd ~/hadoop-kit/wordcount
 echo "the cat sat on the mat the end" | python3 mapper.py
 echo "the cat sat on the mat the end" | python3 mapper.py | LC_ALL=C sort | python3 reducer.py
 
-# 2. Real data: three free books from Project Gutenberg (the same books as Noll's tutorial)
-mkdir -p data/books
-wget -P data/books https://www.gutenberg.org/cache/epub/20417/pg20417.txt
-wget -P data/books https://www.gutenberg.org/cache/epub/5000/pg5000.txt
-wget -P data/books https://www.gutenberg.org/cache/epub/4300/pg4300.txt
+# 2. Real data: 18 public-domain classic books (NLTK's "Project Gutenberg Selections", hosted on GitHub)
+wget -O /tmp/gutenberg.zip https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/gutenberg.zip
+rm -rf data/books && mkdir -p data/books
+unzip -j /tmp/gutenberg.zip 'gutenberg/*.txt' -d data/books
+ls -lh data/books        # 18 .txt files (Austen, Shakespeare, Melville, the King James Bible, ...), about 12 MB
 cat data/books/*.txt | python3 mapper.py | LC_ALL=C sort | python3 reducer.py | sort -t$'\t' -k2,2nr | head
 
 # 3. Generated data for the timing tests (fast; the same seed always gives the same files)
 python3 generate_data.py --size-mb 50   --files 2 --out data/50mb
 python3 generate_data.py --size-mb 1024 --files 8 --out data/1gb
 ```
+
+> **Why not gutenberg.org directly?** Project Gutenberg's own site often refuses automated downloads with `503 Service Unavailable`, and is sometimes down for maintenance. The NLTK project (a Python language-processing library) keeps this ready-made selection of public-domain Gutenberg books on GitHub, which is far more reliable. If `unzip` is missing, run `sudo apt install -y unzip`. These files use the older Latin-1 text encoding; `mapper.py` handles that.
+>
+> **For your report ("data sources"):** *Project Gutenberg Selections* from the NLTK data collection: 18 public-domain English texts, about 12 MB. They're used to check correctness. For timing, use the generated data from step 3, whose size you control.
 
 **How the code works** (useful for the "Explain your algorithm" section of your report):
 
@@ -552,7 +563,8 @@ On **each laptop**, after doing Stage 0.1 (Ubuntu-24.04, user `hadoop`) and 2.1�
 - **Clone before you format or start HDFS.** If a cloned VM already has HDFS data, run `rm -rf /opt/hadoop_data/*` on every clone.
 
 **Option D — Cloud VMs** (AWS, Google Cloud, Azure)
-- Create 4 Ubuntu VMs with 2 vCPUs and 4 GB RAM each, for example `t3.medium` on AWS or `e2-medium` on Google Cloud, in the **same VPC and subnet**.
+- **On Google Cloud, use [Appendix B](#appendix-b--google-cloud-the-whole-cluster-with-one-command) instead of doing 3.2–3.8 by hand.** One command creates the VMs, and each VM installs, configures and starts Hadoop by itself.
+- Otherwise, create 4 Ubuntu VMs with 2 vCPUs and 4 GB RAM each, for example `t3.medium` on AWS or `e2-medium` on Google Cloud, in the **same VPC and subnet**.
 - Firewall or security group: allow **all traffic between the cluster VMs**, using the VPC's internal range. Allow SSH (22) and, if you want the web pages, 9870, 8088 and 19888 **from your own IP only**.
 - Use the **private IPs** in `/etc/hosts`.
 - **Stop the VMs when you're not using them** so they don't use up your credits.
@@ -713,6 +725,14 @@ All results go into `~/hadoop-kit/wordcount/results.csv`, which you can open in 
 
 ### 4.3 Working out speedup
 
+`analyze_results.py` does the averaging and the arithmetic for you, and draws the chart for the report:
+
+```bash
+python3 analyze_results.py results.csv          # or results-gcp.csv from ./cluster.sh results
+# -> prints a table, writes summary.csv and summary.png (needs: sudo apt install -y python3-matplotlib)
+```
+
+
 - **Speedup** with N workers = time with 1 worker ÷ time with N workers
 - **Efficiency** = speedup ÷ N. 100% would be perfect; real clusters are lower.
 
@@ -801,7 +821,154 @@ docker compose down -v     # stop AND delete all HDFS data (fresh start)
 
 ---
 
-## Appendix B — Troubleshooting
+## Appendix B — Google Cloud: the whole cluster with one command
+
+Instead of installing every machine by hand, `gcp/deploy.sh` creates the VMs and gives each one `gcp/startup.sh` as its **startup script**. That's Google Cloud's version of AWS "user data": Compute Engine runs it as root **on every boot** of every VM. The script:
+
+| When | What `startup.sh` does on each VM |
+|---|---|
+| First boot | Installs Java 11 and Python 3, downloads Hadoop 3.4.3 to `/opt/hadoop`, creates the `hadoop` user, installs a shared cluster SSH key, writes the Hadoop config, formats HDFS (master), starts the daemons, and on the master copies in the word-count files, downloads the books, generates `50mb` and `1gb` test data and uploads it all to HDFS |
+| Every later boot | Rewrites the config and starts the daemons again, so **stopping and starting the VMs brings the whole cluster back** |
+| VM shutdown | Stops the daemons cleanly (they run as `hadoop-*` systemd services), so HDFS isn't damaged |
+
+> **For your report:** `startup.sh` is the installation process written as code ("infrastructure as code"). Its steps are the same as Stage 2.2–2.6 and Stage 3, and its comments explain each one. You can describe it in the "installation process" section and attach it with your source code.
+
+**Default cluster:** 4 VMs (`master`, `worker1`, `worker2`, `worker3`), each `e2-standard-2` (2 vCPUs, 8 GB RAM, 30 GB disk), Ubuntu 24.04, in Singapore (`asia-southeast1-b`). **All 4 VMs run tasks**: the master runs the NameNode and ResourceManager **and** a DataNode and NodeManager, just like a single-node machine. HDFS keeps **4 copies** of every block, so any VM can process any block from its own disk.
+
+### B.1 Before you start
+
+1. **A Google Cloud account with credits.** New accounts get a $300 free trial for 90 days (a card is needed to sign up, but you aren't charged during the trial). Free-trial accounts can run at most **8 vCPUs at once**, which is exactly 4 × `e2-standard-2`.
+2. **A project.** Go to [console.cloud.google.com](https://console.cloud.google.com) → project picker at the top → **New project**, for example `cst435-hadoop`. Note its **Project ID**.
+3. **(Recommended) A budget alert.** Go to Billing → Budgets & alerts → Create budget, for example $20 with emails at 50% and 90%.
+
+**Cost:** an `e2-standard-2` costs roughly $0.07–0.08 per hour, so the 4-VM cluster costs about **$0.30 per hour while running**. Stopped VMs cost only their disks (a few cents a day). Always run `./cluster.sh stop` when you finish a session.
+
+### B.2 Open Cloud Shell and get the kit
+
+Click the **Cloud Shell** icon (`>_`, top right of the console). It's a free Linux terminal in your browser with `gcloud` already installed and logged in, so **nothing needs installing on your laptop**.
+
+Get the kit into Cloud Shell, either from your Git repo:
+
+```bash
+git clone <your-repo-url> hadoop-kit
+```
+
+or by uploading the zip: Cloud Shell's **⋮** menu → **Upload** → choose `hadoop-kit.zip`, then:
+
+```bash
+unzip -o hadoop-kit.zip
+```
+
+Then:
+
+```bash
+cd ~/hadoop-kit/gcp
+sed -i 's/\r$//' *.sh ../wordcount/*.sh ../wordcount/*.py   # in case of Windows line endings
+chmod +x *.sh ../wordcount/*.sh
+gcloud config set project <YOUR_PROJECT_ID>
+```
+
+### B.3 Deploy
+
+**Optional first:** run `DRY_RUN=1 ./deploy.sh` to see every `gcloud` command it would run, without creating anything.
+
+```bash
+./deploy.sh
+```
+
+If Cloud Shell asks you to **Authorize** gcloud, click Authorize. The script enables the Compute Engine API (the first time this can take a minute), creates the firewall rules and the VMs, and finishes in about 1–2 minutes. **The VMs then install everything by themselves, which takes about 5–10 minutes.** Follow the master's progress:
+
+```bash
+./cluster.sh log          # Ctrl+C to stop watching
+```
+
+The first `gcloud compute ssh` asks to create an SSH key for Cloud Shell. Press **Enter** at the passphrase questions to leave them empty. Wait until the log shows **`CLUSTER READY`** and lists the nodes, then check:
+
+```bash
+./cluster.sh status       # 4 VMs RUNNING, "Total Nodes:4", "Live datanodes (4)"
+```
+
+**Options** (put them in front of `./deploy.sh`):
+
+| Setting | Default | Example |
+|---|---|---|
+| `WORKERS` | `3` (4 VMs in total) | `WORKERS=0` gives a single VM; `WORKERS=2` gives 3 VMs |
+| `ZONE` | `asia-southeast1-b` | `ZONE=us-central1-a` (a little cheaper) |
+| `MACHINE_TYPE` | `e2-standard-2` | Avoid `e2-medium`: it's shared-core and its CPU bursts make timings inconsistent |
+| `ALLOW_UI_FROM` | empty (web UIs closed) | `ALLOW_UI_FROM=203.0.113.7/32` opens 9870/8088/19888 to **your** IP only |
+| `YARN_MEMORY_MB` / `TASK_MEMORY_MB` | `4096` / `1024` | Memory for tasks per node, and per task. This gives about 4 tasks at once per VM |
+| `DRY_RUN` | `0` | `DRY_RUN=1` only prints the commands |
+
+### B.4 Run the experiments
+
+```bash
+./cluster.sh ssh          # you're now on master as the hadoop user
+```
+
+On master:
+
+```bash
+cd ~/wordcount
+hdfs dfs -ls input                       # input/books, input/50mb and input/1gb are already there
+cat $HADOOP_CONF_DIR/workers             # master worker1 worker2 worker3
+
+# 1 -> 4 VMs doing the computing. Keep 4 reducers in every run.
+./set_workers.sh 1 && ./run_wordcount.sh input/1gb 1-vm   4
+./set_workers.sh 2 && ./run_wordcount.sh input/1gb 2-vms  4
+./set_workers.sh 3 && ./run_wordcount.sh input/1gb 3-vms  4
+./set_workers.sh 4 && ./run_wordcount.sh input/1gb 4-vms  4
+
+# small data (shows Hadoop's fixed overhead), combiner, and plain Python on one VM
+./run_wordcount.sh input/50mb 4-vms-50mb 4
+COMBINER=1 ./run_wordcount.sh input/1gb 4-vms-combiner 4
+./local_baseline.sh data/1gb plain-python-1vm
+```
+
+Repeat each run 3 times and average, as in Stage 4. The **books** (`input/books`) are also downloaded and uploaded automatically, so you can run the correctness check from Stage 2.11 on the cluster: `./run_wordcount.sh input/books 4-vms-books 4`.
+
+**About the "1 VM" result:** `set_workers.sh 1` leaves only the master's NodeManager running, so all the computing happens on one VM. Because every VM holds a full copy of the data, the master reads everything from its own disk, just like a single machine. If you want a **completely separate** single-VM run for the report, do it before or after the 4-VM cluster: `./cluster.sh destroy`, then `WORKERS=0 ./deploy.sh`, run the same commands, and destroy it again.
+
+When you're done, copy the results to Cloud Shell and download them:
+
+```bash
+exit                      # leave master
+./cluster.sh results      # saves results-gcp.csv; then ⋮ > Download in Cloud Shell
+python3 ../wordcount/analyze_results.py results-gcp.csv   # summary table + summary.png for the report
+```
+
+### B.5 Web pages
+
+```bash
+./cluster.sh ui
+```
+
+This prints the links if you deployed with `ALLOW_UI_FROM=<your IP>/32`. Otherwise it shows how to open them safely, either by allowing only your IP or through Cloud Shell's **Web Preview**.
+
+### B.6 Stop, start, delete
+
+| Command | What it does | Cost afterwards |
+|---|---|---|
+| `./cluster.sh stop` | Stops all VMs; HDFS data is kept | Disks only (cents per day) |
+| `./cluster.sh start` | Starts them; Hadoop comes back by itself in 1–2 minutes | VMs running again |
+| `./cluster.sh destroy` | Deletes the VMs, disks and firewall rules (asks first) | Nothing |
+
+Destroy the cluster after your demo video and final runs.
+
+### B.7 Troubleshooting (Google Cloud)
+
+| Problem | Fix |
+|---|---|
+| `Quota 'CPUS' exceeded` or `IN_USE_ADDRESSES` | Free-trial limit. Use `WORKERS=2`, or stop other VMs in the project |
+| `ZONE_RESOURCE_POOL_EXHAUSTED` | That zone is out of this machine type. Run `./cluster.sh destroy` (if anything was created), then `ZONE=asia-southeast1-a ./deploy.sh` |
+| `These VMs already exist` | A cluster is already deployed. Use it, or `./cluster.sh destroy` first |
+| `./cluster.sh log` never reaches `CLUSTER READY` | Look for `ERROR` or `WARNING` lines. Check a worker's log: `gcloud compute ssh worker1 --zone=<ZONE> --command 'sudo tail -50 /var/log/hadoop-startup.log'` |
+| A node is missing from `status` | Rerun its startup script: `gcloud compute ssh <node> --zone=<ZONE> --command 'sudo google_metadata_script_runner startup'` |
+| `Permission denied (publickey)` from `./cluster.sh` | Delete Cloud Shell's key with `rm ~/.ssh/google_compute_engine*` and run the command again; it creates a new one |
+| Results look slower than expected | Make sure no other jobs are running (`yarn application -list`) and that `./set_workers.sh N` really shows N RUNNING nodes |
+
+---
+
+## Appendix C — Troubleshooting
 
 **Windows and WSL**
 
@@ -827,6 +994,7 @@ docker compose down -v     # stop AND delete all HDFS data (fresh start)
 | `./run_wordcount.sh: No such file or directory` | The script is in `wordcount/`. Run `cd ~/hadoop-kit/wordcount` first |
 | `Not a file: .../input/1gb/1gb`, or `hdfs dfs -ls -R input` shows `input/1gb/1gb/...` | You ran `-put` twice. `hdfs dfs -rm -r -f -skipTrash input/1gb`, then `-put` once (2.10) |
 | Your files ended up in `/user/User/...` or another odd folder | Use relative paths (`input/...`) or `/user/$USER/...`. Remove the wrong folder with `hdfs dfs -rm -r -f -skipTrash /user/User` |
+| `ERROR 503: Service Unavailable` from `wget ... gutenberg.org` | Project Gutenberg is refusing downloads or is under maintenance. Use the GitHub copy of the books from Stage 1, step 2 |
 | `Input 'input/...' not found in HDFS` | Check with `hdfs dfs -ls input`. Upload the data (2.10) |
 
 **Hadoop**
@@ -860,7 +1028,7 @@ docker compose down -v     # stop AND delete all HDFS data (fresh start)
 
 ---
 
-## Appendix C — Command cheat sheet
+## Appendix D — Command cheat sheet
 
 ```powershell
 # Windows PowerShell
@@ -897,6 +1065,8 @@ yarn logs -applicationId <id>
 
 - Apache Hadoop 3.4 documentation: "Single Node Setup" and "Cluster Setup" — https://hadoop.apache.org/docs/r3.4.3/
 - Hadoop Streaming documentation — https://hadoop.apache.org/docs/r3.4.3/hadoop-streaming/HadoopStreaming.html
+- Google Cloud, "Use startup scripts on Linux VMs" — https://cloud.google.com/compute/docs/instances/startup-scripts/linux
+- Google Cloud, "Free Google Cloud features and trial offer" — https://cloud.google.com/free/docs/free-cloud-features
 - Microsoft, "Accessing network applications with WSL" (mirrored networking, Hyper-V firewall) — https://learn.microsoft.com/en-us/windows/wsl/networking
 - M. G. Noll, "Writing an Hadoop MapReduce Program in Python" — https://www.michael-noll.com/tutorials/writing-an-hadoop-mapreduce-program-in-python/
 - R. DeFilippi, "Your First Map Reduce — Using Hadoop with Python and OSX", Medium
