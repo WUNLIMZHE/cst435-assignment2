@@ -7,17 +7,20 @@
 #     cd ~/hadoop-kit/gcp
 #     ./deploy.sh
 #
-# Default: 4 VMs (master + worker1..3), e2-standard-2, Ubuntu 24.04, Singapore,
-#          and ALL 4 VMs run tasks (the master is also a worker).
+# Default: 4 VMs (master + worker1..3), e2-standard-2, 70 GB disk each,
+#          Ubuntu 24.04, Singapore, and ALL 4 VMs run tasks (the master is
+#          also a worker). 70 GB is enough for the 8 GB experiment.
 #
 # Change a setting by putting it in front of the command, for example:
 #     WORKERS=2 ./deploy.sh                       # 3 VMs instead of 4
 #     WORKERS=0 ./deploy.sh                       # a single-VM "cluster"
+#     DISK_GB=100 ./deploy.sh                     # bigger disks
 #     ZONE=us-central1-a ./deploy.sh              # another region
 #     ALLOW_UI_FROM=203.0.113.7/32 ./deploy.sh    # open the web UIs to YOUR IP
 #     DRY_RUN=1 ./deploy.sh                       # only show what would happen
 #
-# Then manage it with ./cluster.sh (status, log, ssh, ui, stop, start, destroy).
+# Then manage it with ./cluster.sh (status, log, ssh, experiment, progress,
+# results, ui, stop, start, destroy).
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -26,7 +29,7 @@ PROJECT="${PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
 ZONE="${ZONE:-asia-southeast1-b}"
 MACHINE_TYPE="${MACHINE_TYPE:-e2-standard-2}"
 WORKERS="${WORKERS:-3}"
-DISK_GB="${DISK_GB:-30}"
+DISK_GB="${DISK_GB:-70}"
 HADOOP_VERSION="${HADOOP_VERSION:-3.4.3}"
 YARN_MEMORY_MB="${YARN_MEMORY_MB:-4096}"   # per node, for YARN tasks
 TASK_MEMORY_MB="${TASK_MEMORY_MB:-1024}"   # per map/reduce task
@@ -61,7 +64,7 @@ TOTAL_VCPUS=$(( NODE_COUNT * VCPUS ))
 command -v ssh-keygen >/dev/null || die "ssh-keygen not found (it is preinstalled in Cloud Shell)"
 [ -n "$PROJECT" ] || die "No project selected. Run:  gcloud config set project <YOUR_PROJECT_ID>"
 for f in startup.sh "$WC/mapper.py" "$WC/reducer.py" "$WC/generate_data.py" \
-         "$WC/run_wordcount.sh" "$WC/set_workers.sh" "$WC/local_baseline.sh"; do
+         "$WC/run_wordcount.sh" "$WC/set_workers.sh" "$WC/local_baseline.sh" "$WC/experiments.sh"; do
   [ -f "$f" ] || die "Missing $f - run this from the gcp/ folder of the kit"
 done
 
@@ -143,7 +146,7 @@ MD="$MD,yarn-memory-mb=$YARN_MEMORY_MB,task-memory-mb=$TASK_MEMORY_MB"
 FILES="startup-script=startup.sh,hadoop-ssh-private=$KEY,hadoop-ssh-public=$KEY.pub"
 WC_FILES="wc-mapper=$WC/mapper.py,wc-reducer=$WC/reducer.py,wc-generate-data=$WC/generate_data.py"
 WC_FILES="$WC_FILES,wc-run-wordcount=$WC/run_wordcount.sh,wc-set-workers=$WC/set_workers.sh"
-WC_FILES="$WC_FILES,wc-local-baseline=$WC/local_baseline.sh"
+WC_FILES="$WC_FILES,wc-local-baseline=$WC/local_baseline.sh,wc-experiments=$WC/experiments.sh"
 
 run gcloud compute instances create master "${COMMON[@]}" \
   --metadata="hadoop-role=master,$MD" --metadata-from-file="$FILES,$WC_FILES"
@@ -167,13 +170,14 @@ fi
 
 cat <<EOF
 
-Done. The VMs are now installing Java + Hadoop by themselves (about 5-10 minutes,
-including generating and uploading the 1 GB test data).
+Done. The VMs are now installing Java + Hadoop by themselves and downloading the
+books corpus (about 5-10 minutes). The experiment makes the 1-8 GB data itself.
 
 Next:
-  ./cluster.sh log       # follow progress on master; wait for "CLUSTER READY" (Ctrl+C to stop)
-  ./cluster.sh status    # all VMs RUNNING and $NODE_COUNT Hadoop nodes listed?
-  ./cluster.sh ssh       # shell on master as the hadoop user, then:
-                         #   cd ~/wordcount && ./run_wordcount.sh input/1gb ${NODE_COUNT}-vms $NODE_COUNT
-  ./cluster.sh stop      # IMPORTANT: stop the VMs when you are not using them
+  ./cluster.sh log         # follow progress on master; wait for "CLUSTER READY" (Ctrl+C to stop)
+  ./cluster.sh status      # all VMs RUNNING and $NODE_COUNT Hadoop nodes listed?
+  ./cluster.sh experiment  # start the full experiment in the background (about 35 hours)
+  ./cluster.sh progress    # check how far it has got
+  ./cluster.sh results     # when it has finished: copy results.csv here
+  ./cluster.sh destroy     # IMPORTANT: delete the VMs and disks when you are done
 EOF

@@ -17,6 +17,7 @@ A word-count program written in Python and run on Hadoop 3.4.3 through **Hadoop 
 ```
 .
 ├── GUIDE.md                  # full setup and experiment guide (start here)
+├── DEPLOY.md                 # Google Cloud: deploy the cluster and run the full experiment
 ├── install_hadoop.sh         # installs Java 11 + Hadoop 3.4.3 on one Ubuntu machine
 ├── wordcount/
 │   ├── mapper.py             # map:    text -> "word<TAB>1"
@@ -25,19 +26,21 @@ A word-count program written in Python and run on Hadoop 3.4.3 through **Hadoop 
 │   ├── local_baseline.sh     # runs the no-Hadoop baseline and logs the time
 │   ├── run_wordcount.sh      # submits the streaming job, times it, logs a row to results.csv
 │   ├── set_workers.sh        # chooses how many VMs run tasks (starts/stops NodeManagers)
-│   ├── experiments.sh        # runs all 16 configurations x 3 in rounds; resumable
-│   └── analyze_results.py    # averages runs, computes speedup/efficiency, draws the chart
+│   ├── experiments.sh        # full experiment: books + 1/2/4/8 GB, one dataset at a time; resumable
+│   └── analyze_results.py    # averages runs, speedup/efficiency/vs-Python, per-dataset + scaling charts
 ├── gcp/
 │   ├── deploy.sh             # creates firewall rules, cluster SSH key and the VMs (run in Cloud Shell)
 │   ├── startup.sh            # VM startup script: installs, configures and starts Hadoop on every boot
-│   ├── cluster.sh            # status / log / ssh / ui / results / stop / start / destroy
+│   ├── cluster.sh            # status / log / ssh / experiment / progress / ui / results / stop / start / destroy
 │   └── README.md
 ├── config-single-node/       # Hadoop *-site.xml for the laptop single node
-├── config-multi-node/        # *-site.xml, workers, hosts.example for a hand-built cluster
+├── config-multi-node/        # same settings as the Google Cloud cluster, for building one by hand
 ├── docker/                   # alternative: 1 master + 3 workers in containers
 ├── results.csv               # single-node (laptop) run
-├── results-gcp.csv           # all 48 runs on the Google Cloud cluster
-└── summary-gcp.csv           # per-configuration mean / stdev / speedup / efficiency (from analyze_results.py)
+├── results-gcp.csv           # every run on the Google Cloud cluster (90 successful, 3 failed and retried)
+├── summary-gcp.csv           # per-configuration mean / stdev / speedup / efficiency / vs Python (from analyze_results.py)
+├── summary-gcp.png           # job time against number of VMs, one panel per dataset
+└── summary-gcp-scaling.png   # job time and parallel efficiency against data size
 ```
 
 ## How the algorithm works
@@ -52,21 +55,25 @@ A word-count program written in Python and run on Hadoop 3.4.3 through **Hadoop 
 | Environment | Machines | Hardware | Software |
 |---|---|---|---|
 | Laptop, single node | 1 | Windows 11, 8 GB RAM; WSL2 limited to 6 GB / 6 CPUs | Ubuntu 24.04 (WSL2), OpenJDK 11, Hadoop 3.4.3 |
-| Google Cloud cluster | 4 VMs: `master`, `worker1..3` | `e2-standard-2` (2 vCPU, 8 GB RAM, 30 GB balanced disk) each, zone `asia-southeast1-b` | Ubuntu 24.04 LTS, OpenJDK 11, Hadoop 3.4.3 |
+| Google Cloud cluster | 4 VMs: `master`, `worker1..3` | `e2-standard-2` (2 vCPU, 8 GB RAM, 70 GB balanced disk) each, zone `asia-southeast1-b` | Ubuntu 24.04 LTS, OpenJDK 11, Hadoop 3.4.3 |
 
-The master also runs a DataNode and NodeManager, so all four VMs store data and run tasks. Main cluster settings: `dfs.replication=4` (every VM holds every block), 64 MB blocks, 4096 MB / 2 vcores of YARN memory per node, 1024 MB per task, 4 reducers per job. Four `e2-standard-2` VMs (8 vCPUs) is the free-trial limit; the cluster cost about US$0.30/hour and was stopped between sessions.
+The master also runs a DataNode and NodeManager, so all four VMs store data and run tasks. Main cluster settings: `dfs.replication=4` (every VM holds every block), 64 MB blocks, 4096 MB / 2 vcores of YARN memory per node, 1024 MB per task, 4 reducers per job. Four `e2-standard-2` VMs (8 vCPUs) is the free-trial limit; the cluster costs about US$0.33/hour while running.
 
 ## Test data
 
 | Dataset | HDFS path | Size | Files | Map tasks | Used for |
 |---|---|---|---|---|---|
 | books | `input/books` | 11.2 MB | 18 | 18 | correctness on real text |
-| 50mb | `input/50mb` | 50.4 MB (2 × 25 MB) | 2 | 2 | shows Hadoop's fixed job overhead |
-| 1gb | `input/1gb` | 1026.3 MB (8 × 128 MB) | 8 | 16 | shows the speedup from adding VMs |
+| 1gb | `input/1gb` | 1026.3 MB (8 × 128 MB) | 8 | 16 | speedup from adding VMs |
+| 2gb | `input/2gb` | 2049.8 MB (8 × 256 MB) | 8 | 32 | how speedup changes with data size |
+| 4gb | `input/4gb` | 4096.8 MB (8 × 512 MB) | 8 | 64 | how speedup changes with data size |
+| 8gb | `input/8gb` | 8193.4 MB (8 × 1 GB) | 8 | 128 | how speedup changes with data size |
+
+Only the books are prepared at first boot. `experiments.sh` generates 1/2/4/8 GB on the master one at a time, uploads it to HDFS and deletes it after its runs.
 
 **books** is the "Project Gutenberg Selections" corpus from NLTK data (18 public-domain classics: Austen, Shakespeare, Melville, the King James Bible, …). gutenberg.org returned HTTP 503 during the project, so `startup.sh` downloads NLTK's copy from GitHub.
 
-**Synthetic data** comes from [`generate_data.py`](wordcount/generate_data.py) (run automatically on the master at first boot). It uses a fixed seed (`435`) so the files are byte-identical everywhere; a vocabulary of 264 common English words plus 20,000 invented 2–4-syllable words; Zipf (1/rank) frequencies; and a pool of 50,000 sentences of 6–16 words sampled into each file. Because it is reproducible, `wordcount/data/` is in `.gitignore`.
+**Synthetic data** comes from [`generate_data.py`](wordcount/generate_data.py) (run on the master by `experiments.sh`). It uses a fixed seed (`435`) so the files are byte-identical everywhere; a vocabulary of 264 common English words plus 20,000 invented 2–4-syllable words; Zipf (1/rank) frequencies; and a pool of 50,000 sentences of 6–16 words sampled into each file. Because it is reproducible, `wordcount/data/` is in `.gitignore`.
 
 ## Quick start
 
@@ -85,15 +92,14 @@ In **Google Cloud Shell**:
 cd ~/hadoop-kit/gcp
 gcloud config set project <YOUR_PROJECT_ID>
 ./deploy.sh              # 4 x e2-standard-2: master + worker1..3
-./cluster.sh log         # wait for "CLUSTER READY" (data is generated and uploaded to HDFS automatically)
-./cluster.sh ssh         # then on master:
-#   cd ~/wordcount && ./run_wordcount.sh input/1gb 4-vms 4
-#   nohup ./experiments.sh > experiments.log 2>&1 &     # the full 48-run experiment, resumable
+./cluster.sh log         # wait for "CLUSTER READY" (the books are downloaded and uploaded automatically)
+./cluster.sh experiment  # the full 90-run experiment in the background (~35 h), resumable
+./cluster.sh progress    # check how far it has got
 ./cluster.sh results     # copy results-gcp.csv back to Cloud Shell
-./cluster.sh stop        # stop paying for CPUs when you're done
+./cluster.sh destroy     # delete the VMs and disks when you're done
 ```
 
-See GUIDE.md Appendix B for details. **Never commit `gcp/.keys/`** — it holds the cluster's private SSH key (already in `.gitignore`).
+See [DEPLOY.md](DEPLOY.md) for the step-by-step run and GUIDE.md Appendix B for details. **Never commit `gcp/.keys/`** — it holds the cluster's private SSH key (already in `.gitignore`).
 
 ### Single node (laptop / WSL2)
 
@@ -107,35 +113,57 @@ cd wordcount && ./run_wordcount.sh input/books single-node-books 2
 
 Only one thing changes at a time: the number of VMs running tasks (`set_workers.sh N` starts the YARN NodeManager on the first N VMs and stops the rest; HDFS stays on all four with replication 4, so data placement never changes). Everything else is fixed: same VMs, program, data, 64 MB blocks, 4 reducers.
 
-- 16 configurations: 3 inputs × 1–4 VMs, plus 4 VMs + combiner on 1 GB, plus the no-Hadoop baseline on each input
-- Each run 3 times (48 runs), in three rounds by `experiments.sh`, so a temporary cloud slowdown is spread across configurations
+- The experiment (`experiments.sh`): 5 datasets (books, 1 GB, 2 GB, 4 GB, 8 GB) × 6 configurations (Hadoop on 1, 2, 3, 4 VMs, Hadoop + combiner on 4 VMs, plain Python) × 3 successful runs = **90 runs**, unattended. Ours took 37.5 hours, including retrying 3 failed runs
+- Datasets are processed one at a time; the 1/2/4/8 GB data is generated on the master (8 files each), uploaded to HDFS, run, then deleted to free the disk. Labels look like `3-vms-4gb`, `4-vms-combiner-8gb`, `plain-python-2gb`
+- Within a dataset the runs go in three rounds, so a temporary cloud slowdown is spread across configurations
 - **Speedup(N)** = T(1 VM) ÷ T(N VMs), **Efficiency(N)** = Speedup(N) ÷ N
 
 ```bash
-python3 wordcount/analyze_results.py results-gcp.csv --out summary-gcp   # table + summary-gcp.csv (+ .png with matplotlib)
+python3 wordcount/analyze_results.py results-gcp.csv --out summary-gcp
+# table + summary-gcp.csv; with matplotlib also summary-gcp.png (per dataset)
+# and summary-gcp-scaling.png (job time and parallel efficiency against data size)
 ```
 
 ## Results (Google Cloud, mean ± stdev of 3 runs)
 
-| Configuration | VMs | books (s) | 50 MB (s) | 1 GB (s) | Speedup (1 GB) | Efficiency (1 GB) |
-|---|---|---|---|---|---|---|
-| Plain Python, no Hadoop | 1 | 2.4 ± 0.1 | 9.0 ± 0.0 | 195.7 ± 1.9 | — | — |
-| Hadoop, 1 VM | 1 | 114.8 ± 2.9 | 64.6 ± 4.5 | 547.4 ± 24.5 | 1.00× | 100% |
-| Hadoop, 2 VMs | 2 | 72.3 ± 2.4 | 52.0 ± 1.6 | 346.2 ± 62.3 | 1.58× | 79% |
-| Hadoop, 3 VMs | 3 | 62.2 ± 3.5 | 54.7 ± 2.6 | 284.5 ± 42.4 | 1.92× | 64% |
-| Hadoop, 4 VMs | 4 | 55.5 ± 2.2 | 47.8 ± 0.7 | 204.0 ± 5.0 | 2.68× | 67% |
-| Hadoop, 4 VMs + combiner | 4 | — | — | 126.6 ± 14.2 | — | — |
+Run on 25–27 December 2026. Job time in seconds:
 
-Speedup on books: 1.59×, 1.85×, 2.07×; on 50 MB: 1.24×, 1.18×, 1.35× (2, 3, 4 VMs). Raw runs: [`results-gcp.csv`](results-gcp.csv); summary: [`summary-gcp.csv`](summary-gcp.csv). The laptop single-node books run (68.7 s, 2 reducers) is in [`results.csv`](results.csv).
+| Configuration | VMs | books | 1 GB | 2 GB | 4 GB | 8 GB |
+|---|---|---|---|---|---|---|
+| Plain Python, no Hadoop | 1 | 4.0 ± 0.1 | 314.6 ± 0.9 | 645.6 ± 7.8 | 1331.3 ± 5.6 | 2700.1 ± 24.7 |
+| Hadoop | 1 | 183.6 ± 6.3 | 982.9 ± 12.9 | 1892.9 ± 15.6 | 3747.3 ± 10.5 | 7530.6 ± 31.2 |
+| Hadoop | 2 | 105.7 ± 3.4 | 537.8 ± 36.8 | 1061.5 ± 6.4 | 2091.4 ± 187.7 | 4105.8 ± 305.0 |
+| Hadoop | 3 | 84.9 ± 3.7 | 410.8 ± 15.6 | 715.5 ± 53.5 | 1377.8 ± 114.6 | 3767.7 ± 23.0 |
+| Hadoop | 4 | 77.5 ± 8.9 | 337.3 ± 8.8 | 639.6 ± 44.3 | 1212.7 ± 136.0 | 2417.9 ± 125.6 |
+| Hadoop + combiner | 4 | 77.0 ± 10.3 | 199.5 ± 3.8 | 368.2 ± 15.8 | 683.2 ± 37.4 | **1325.6 ± 23.9** |
+
+Speedup and efficiency are relative to Hadoop on 1 VM. "vs Python" is plain-Python time ÷ Hadoop time, so above 1× means Hadoop was faster:
+
+| Dataset | Speedup (2 / 3 / 4 VMs) | Efficiency (2 / 3 / 4 VMs) | 4 VMs vs Python | 4 VMs + combiner vs Python |
+|---|---|---|---|---|
+| books | 1.74× / 2.16× / 2.37× | 87% / 72% / 59% | 0.05× | 0.05× |
+| 1 GB | 1.83× / 2.39× / 2.91× | 91% / 80% / 73% | 0.93× | 1.58× |
+| 2 GB | 1.78× / 2.65× / 2.96× | 89% / 88% / 74% | 1.01× | 1.75× |
+| 4 GB | 1.79× / 2.72× / 3.09× | 90% / 91% / 77% | 1.10× | 1.95× |
+| 8 GB | 1.83× / 2.00× / 3.11× | 92% / 67% / 78% | 1.12× | **2.04×** |
+
+![Job time against number of VMs, one panel per dataset](summary-gcp.png)
+
+![Job time and parallel efficiency against data size](summary-gcp-scaling.png)
+
+Raw runs: [`results-gcp.csv`](results-gcp.csv); summary: [`summary-gcp.csv`](summary-gcp.csv). The raw file has 93 rows: 90 successful runs plus 3 `FAILED` attempts (round 3 of 4 GB on 2, 3 and 4 VMs). Those three were run again after the 8 GB runs, and the averages use successful runs only. The laptop single-node books run (68.7 s, 2 reducers) is in [`results.csv`](results.csv).
 
 **Correctness.** The books corpus has 2,182,044 words, 43,825 distinct; top ten: the (133,602), and (95,442), of (71,269), to (48,057), a (33,944), in (33,562), i (29,134), that (28,434), he (25,566), it (21,875). The sorted 4-VM Hadoop output and the plain pipeline's output are identical (`diff`).
 
 ### Key findings
 
-- **Small inputs: overhead dominates.** Even on 4 VMs Hadoop was 23× (books) and 5× (50 MB) slower than plain Python — a fixed cost of roughly 40–50 s per job (job submission, ApplicationMaster, a JVM per task, replicated HDFS output). The 50 MB input has only 2 map tasks, so more than 2 VMs cannot help.
-- **1 GB: adding VMs helps, less than linearly.** 2.68× on 4 VMs (67% efficiency). Limits: serial/network work (Amdahl, s ≈ 0.16), task slots that grow in steps (16 maps, ~4 containers per VM), and only 2 vCPUs per VM.
-- **Variability.** The 2- and 3-VM 1 GB runs vary widely (first-day runs 418 s and 236 s vs. 305–314 s later) — shared cloud hosts make single runs misleading, hence 3 repeats.
-- **Hadoop vs. one machine.** Plain Python did 1 GB in 195.7 s; Hadoop only drew level on 4 VMs (204.0 s). With the combiner (126.6 s) it was 1.61× faster than without and **1.55× faster than plain Python** — Hadoop wins here only when the job also reduces the data it shuffles.
+- **Small inputs: overhead dominates.** On the 11.2 MB books, Hadoop was 46× slower than plain Python on 1 VM and still 19× slower on 4 VMs. The 18 small files need 18 map tasks, each with its own start-up cost.
+- **On one machine, plain Python always wins.** From 1 GB up, Hadoop on 1 VM took 2.8–3.1× as long.
+- **Adding VMs helps, less than linearly.** Four VMs gave 2.91× at 1 GB and 3.11× at 8 GB. Their efficiency rose with data size, from 59% (books) to 78% (8 GB), as fixed costs became a smaller share of the job.
+- **Break-even without a combiner is about 2 GB on 4 VMs** (639.6 s against 645.6 s, a tie within the noise). At 8 GB, 4 VMs were 1.12× faster than plain Python.
+- **The combiner matters most.** From 1 GB up it made the 4-VM job 1.7–1.8× faster, and 1.58–2.04× faster than plain Python. It made no difference on the books.
+- **Exception: 3 VMs at 8 GB.** Efficiency fell from 91% (4 GB) to 67%. All three runs agree (3747–3793 s), so it isn't random noise, but the timings alone don't show the cause.
+- **Variability.** The largest spreads were on 2 VMs at 4 GB (±188 s) and 8 GB (±305 s), and 4 VMs at 4 GB (±136 s), so small differences between those results shouldn't be over-read.
 
 ## References
 

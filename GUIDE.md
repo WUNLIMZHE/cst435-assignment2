@@ -40,7 +40,7 @@ hadoop-kit/
 │   ├── local_baseline.sh     <- runs mapper|sort|reducer with NO Hadoop (baseline time)
 │   ├── run_wordcount.sh      <- runs the job on Hadoop, times it, logs to results.csv
 │   ├── set_workers.sh        <- (multi-node) choose how many workers do the computing
-│   ├── experiments.sh        <- (Google Cloud) runs every configuration 3 times; resumable
+│   ├── experiments.sh        <- (Google Cloud) books + 1/2/4/8 GB, every configuration 3 times; resumable
 │   └── analyze_results.py    <- averages runs, speedup/efficiency table + chart for the report
 ├── config-single-node/       <- Hadoop config for Stage 2
 ├── config-multi-node/        <- Hadoop config for Stage 3 (+ workers, hosts.example)
@@ -48,7 +48,7 @@ hadoop-kit/
 └── gcp/                      <- Appendix B: one-command cluster on Google Cloud
     ├── deploy.sh             <-   creates the VMs, firewall rules and cluster SSH key
     ├── startup.sh            <-   runs on every VM at every boot: installs + starts Hadoop
-    └── cluster.sh            <-   status / log / ssh / ui / results / stop / start / destroy
+    └── cluster.sh            <-   status / log / ssh / experiment / progress / ui / results / stop / start / destroy
 ```
 
 > **Using Git?** The included `.gitignore` leaves out `wordcount/data/`, which you can rebuild at any time with `generate_data.py` (the same seed gives the same files), and the per-machine `wordcount/results.csv`. When an experiment is finished, copy the CSV into a `results/` folder under a clear name, such as `results/laptop-cluster.csv`, and commit that. Clone the repo **inside Ubuntu** (`cd ~ && git clone ...`), not onto `C:\`.
@@ -259,7 +259,6 @@ ls -lh data/books        # 18 .txt files (Austen, Shakespeare, Melville, the Kin
 cat data/books/*.txt | python3 mapper.py | LC_ALL=C sort | python3 reducer.py | sort -t$'\t' -k2,2nr | head
 
 # 3. Generated data for the timing tests (fast; the same seed always gives the same files)
-python3 generate_data.py --size-mb 50   --files 2 --out data/50mb
 python3 generate_data.py --size-mb 1024 --files 8 --out data/1gb
 ```
 
@@ -424,14 +423,13 @@ jps
 cd ~/hadoop-kit/wordcount
 hdfs dfs -mkdir -p input
 hdfs dfs -put data/books  input/books
-hdfs dfs -put data/50mb   input/50mb
 hdfs dfs -put data/1gb    input/1gb
 ```
 
 Check that each folder holds the `.txt` files **directly**:
 
 ```bash
-hdfs dfs -ls input            # input/50mb  input/1gb  input/books
+hdfs dfs -ls input            # input/1gb  input/books
 hdfs dfs -ls input/1gb        # input/1gb/part-000.txt ... part-007.txt
 ```
 
@@ -456,10 +454,9 @@ Still in `~/hadoop-kit/wordcount`:
 
 The script runs the same `hadoop jar hadoop-streaming-*.jar ...` command as the tutorials, with your Python files sent to the nodes using `-files`. You'll see progress such as `map 0% reduce 0%` up to `map 100% reduce 100%`, then the top 10 words, and the time is added to `results.csv`. Open http://localhost:8088 while the job runs to watch it.
 
-Then try the bigger inputs:
+Then try the bigger input:
 
 ```bash
-./run_wordcount.sh input/50mb single-node-50mb
 ./run_wordcount.sh input/1gb  single-node-1gb 3
 ```
 
@@ -493,12 +490,14 @@ This stage uses the following plan. Change the IPs to match yours.
 
 | Hostname | Example IP | Runs | Role |
 |---|---|---|---|
-| `master` | 192.168.56.10 | NameNode, ResourceManager, JobHistoryServer | Coordinates; stores no data blocks |
+| `master` | 192.168.56.10 | NameNode, ResourceManager, JobHistoryServer, **plus** DataNode, NodeManager | Coordinates, and also stores blocks and runs tasks |
 | `worker1` | 192.168.56.11 | DataNode, NodeManager | Stores blocks, runs map and reduce tasks |
 | `worker2` | 192.168.56.12 | DataNode, NodeManager | Same as worker1 |
 | `worker3` | 192.168.56.13 | DataNode, NodeManager | Same as worker1 |
 
-> With only 3 machines, use master plus 2 workers, list just those 2 in `workers`, and set `dfs.replication` to 2.
+> This is the same layout as our Google Cloud cluster (Appendix B): all 4 machines store data and run tasks.
+>
+> With only 3 machines, use master plus 2 workers, list just those 3 in `workers`, and set `dfs.replication` to 3.
 
 ### 3.1 Put the machines on one network
 
@@ -549,7 +548,7 @@ On **each laptop**, after doing Stage 0.1 (Ubuntu-24.04, user `hadoop`) and 2.1�
 
 **Option B — An Ubuntu VirtualBox VM on each laptop (Windows 10 or 11)**
 - On each laptop, create one Ubuntu VM with its network adapter set to **Bridged Adapter → your Wi-Fi card**, so the VM gets its own IP on the Wi-Fi network. Then follow 3.2 onwards as written.
-- VirtualBox runs slower when WSL2 or Docker is also installed, and each VM needs about 4 GB of that laptop's RAM.
+- VirtualBox runs slower when WSL2 or Docker is also installed, and each VM needs about 4 GB of that laptop's RAM (use the 4 GB settings in 3.5).
 
 **Option C — Several VirtualBox VMs on one laptop** (needs a 32 GB laptop for 4 VMs)
 - In each VM's Settings → Network, set Adapter 1 to **NAT** (internet access) and Adapter 2 to **Host-only Adapter** (the cluster network, 192.168.56.x).
@@ -564,7 +563,7 @@ On **each laptop**, after doing Stage 0.1 (Ubuntu-24.04, user `hadoop`) and 2.1�
 
 **Option D — Cloud VMs** (AWS, Google Cloud, Azure)
 - **On Google Cloud, use [Appendix B](#appendix-b--google-cloud-the-whole-cluster-with-one-command) instead of doing 3.2–3.8 by hand.** One command creates the VMs, and each VM installs, configures and starts Hadoop by itself.
-- Otherwise, create 4 Ubuntu VMs with 2 vCPUs and 4 GB RAM each, for example `t3.medium` on AWS or `e2-medium` on Google Cloud, in the **same VPC and subnet**.
+- Otherwise, create 4 Ubuntu VMs with 2 vCPUs and 8 GB RAM each, for example `t3.large` on AWS or `e2-standard-2` on Google Cloud, in the **same VPC and subnet**.
 - Firewall or security group: allow **all traffic between the cluster VMs**, using the VPC's internal range. Allow SSH (22) and, if you want the web pages, 9870, 8088 and 19888 **from your own IP only**.
 - Use the **private IPs** in `/etc/hosts`.
 - **Stop the VMs when you're not using them** so they don't use up your credits.
@@ -623,10 +622,10 @@ What changes compared with the single-node config:
 | File | Change | Why |
 |---|---|---|
 | `core-site.xml` | `hdfs://localhost:9000` → `hdfs://master:9000` | Every node needs to know where the NameNode is |
-| `yarn-site.xml` | `localhost` → `master` | Every NodeManager needs to know where the ResourceManager is |
-| `hdfs-site.xml` | `dfs.replication` 1 → 3 | Every worker holds a copy of every block, so any worker can process any block locally |
-| `mapred-site.xml` | adds the job history address `master:10020` | Workers report finished jobs to the master |
-| `workers` | `worker1 worker2 worker3` | Tells the start scripts where to start DataNodes and NodeManagers |
+| `yarn-site.xml` | `localhost` → `master`; 4096 MB for tasks per node | Every NodeManager needs to know where the ResourceManager is; 4096 MB runs about 4 tasks at once |
+| `hdfs-site.xml` | `dfs.replication` 1 → 4 | Every machine holds a copy of every block, so any machine can process any block locally |
+| `mapred-site.xml` | adds the job history address `master:10020`; 1024 MB per task | Workers report finished jobs to the master |
+| `workers` | `master worker1 worker2 worker3` | Tells the start scripts where to start DataNodes and NodeManagers |
 
 Then copy the **same** config to every worker:
 
@@ -636,7 +635,7 @@ for h in worker1 worker2 worker3; do
 done
 ```
 
-> If your machines have more than 4 GB of RAM, you can raise `yarn.nodemanager.resource.memory-mb`. Keep it **the same on every node** and the same as in your single-node run, so the comparison is fair.
+> These are the settings of our Google Cloud cluster, for machines with **8 GB of RAM**. On 4 GB machines, change `yarn.nodemanager.resource.memory-mb` and `yarn.scheduler.maximum-allocation-mb` to `2048`, and the three `1024` task sizes in `mapred-site.xml` to `512`, before copying. Keep the values **the same on every node**. The Stage 2 single-node config uses 2048/512, so for a fair one-machine result use `./set_workers.sh 1` on this cluster (Stage 4).
 
 ### 3.6 Clear old data, format, and start (on master only)
 
@@ -646,8 +645,8 @@ stop-yarn.sh; stop-dfs.sh
 for h in master worker1 worker2 worker3; do ssh $h 'rm -rf /opt/hadoop_data/*'; done
 
 hdfs namenode -format          # on master, once
-start-dfs.sh                   # starts NameNode here + DataNodes on the workers (via SSH)
-start-yarn.sh                  # starts ResourceManager here + NodeManagers on the workers
+start-dfs.sh                   # starts NameNode here + DataNodes on all 4 machines (via SSH)
+start-yarn.sh                  # starts ResourceManager here + NodeManagers on all 4 machines
 mapred --daemon start historyserver
 ```
 
@@ -655,11 +654,11 @@ mapred --daemon start historyserver
 
 ```bash
 for h in master worker1 worker2 worker3; do echo "== $h"; ssh $h jps; done
-hdfs dfsadmin -report | grep -E "Live datanodes|^Name:"     # expect: Live datanodes (3)
-yarn node -list                                             # expect: Total Nodes:3, all RUNNING
+hdfs dfsadmin -report | grep -E "Live datanodes|^Name:"     # expect: Live datanodes (4)
+yarn node -list                                             # expect: Total Nodes:4, all RUNNING
 ```
 
-- master should show `NameNode`, `SecondaryNameNode`, `ResourceManager` and `JobHistoryServer`.
+- master should show `NameNode`, `SecondaryNameNode`, `ResourceManager`, `JobHistoryServer`, `DataNode` and `NodeManager`.
 - Each worker should show `DataNode` and `NodeManager`.
 - In a browser, open `http://<master-ip>:9870` (Datanodes tab) and `http://<master-ip>:8088` (Nodes). Take screenshots for your report.
 
@@ -669,16 +668,14 @@ On **master**, in the same folder as in Stage 2:
 
 ```bash
 cd ~/hadoop-kit/wordcount
-python3 generate_data.py --size-mb 50   --files 2 --out data/50mb     # if not already on master
-python3 generate_data.py --size-mb 1024 --files 8 --out data/1gb
+python3 generate_data.py --size-mb 1024 --files 8 --out data/1gb     # if not already on master
 hdfs dfs -mkdir -p input
 hdfs dfs -put data/books input/books      # run each -put once (see 2.10)
-hdfs dfs -put data/50mb  input/50mb
 hdfs dfs -put data/1gb   input/1gb
-./run_wordcount.sh input/books 3-workers-books 3
+./run_wordcount.sh input/books 4-vms-books 4
 ```
 
-While it runs, the "Applications" view at `:8088` shows map tasks running on worker1, worker2 and worker3 at the same time. That is the parallel processing working.
+While it runs, the "Applications" view at `:8088` shows map tasks running on all 4 machines at the same time. That is the parallel processing working.
 
 ---
 
@@ -692,12 +689,13 @@ Use the **same program and the same data** in every run, and change only the num
 |---|---|---|
 | A | Plain Python pipeline, no Hadoop (one process) | `plain-python` |
 | B | Hadoop, single-node cluster (Stage 2) | `single-node` |
-| C | Multi-node cluster, 1 active worker | `1-worker` |
-| D | Multi-node cluster, 2 active workers | `2-workers` |
-| E | Multi-node cluster, 3 active workers | `3-workers` |
-| (bonus) | E with a combiner | `3-workers-combiner` |
+| C | Multi-node cluster, 1 machine running tasks (the master) | `1-vm` |
+| D | Multi-node cluster, 2 machines running tasks | `2-vms` |
+| E | Multi-node cluster, 3 machines running tasks | `3-vms` |
+| F | Multi-node cluster, 4 machines running tasks | `4-vms` |
+| (bonus) | F with a combiner | `4-vms-combiner` |
 
-Run each one **3 times** and use the average. Do it on a small dataset (`50mb`) and a large one (`1gb`). Close other apps during runs, and on WSL stop other distros, so background load doesn't distort the times.
+Run each one **3 times** and use the average. Do it on a small dataset (`books`) and a large one (`1gb`). Close other apps during runs, and on WSL stop other distros, so background load doesn't distort the times.
 
 ### 4.2 Commands
 
@@ -708,17 +706,18 @@ cd ~/hadoop-kit/wordcount
 ./local_baseline.sh data/1gb plain-python
 
 # B: on the single-node cluster (Stage 2)
-./run_wordcount.sh input/1gb single-node 3
+./run_wordcount.sh input/1gb single-node 4
 
-# C-E: on the multi-node cluster (Stage 3), on master.
-# set_workers.sh keeps HDFS on all workers but lets only N of them run tasks.
-# Keep the number of reducers (3) the same in every run, so only the worker count changes.
-./set_workers.sh 1 && ./run_wordcount.sh input/1gb 1-worker 3
-./set_workers.sh 2 && ./run_wordcount.sh input/1gb 2-workers 3
-./set_workers.sh 3 && ./run_wordcount.sh input/1gb 3-workers 3
+# C-F: on the multi-node cluster (Stage 3), on master.
+# set_workers.sh keeps HDFS on all 4 machines but lets only the first N in 'workers' run tasks.
+# Keep the number of reducers (4) the same in every run, so only the machine count changes.
+./set_workers.sh 1 && ./run_wordcount.sh input/1gb 1-vm  4
+./set_workers.sh 2 && ./run_wordcount.sh input/1gb 2-vms 4
+./set_workers.sh 3 && ./run_wordcount.sh input/1gb 3-vms 4
+./set_workers.sh 4 && ./run_wordcount.sh input/1gb 4-vms 4
 
 # Bonus: the combiner reduces the data sent over the network in the shuffle
-COMBINER=1 ./run_wordcount.sh input/1gb 3-workers-combiner 3
+COMBINER=1 ./run_wordcount.sh input/1gb 4-vms-combiner 4
 ```
 
 All results go into `~/hadoop-kit/wordcount/results.csv`, which you can open in Excel or Google Sheets to make your table and chart. If you use Git, copy it into `results/` under a clear name when you're done (see "What's in this kit").
@@ -733,17 +732,17 @@ python3 analyze_results.py results.csv          # or results-gcp.csv from ./clus
 ```
 
 
-- **Speedup** with N workers = time with 1 worker ÷ time with N workers
+- **Speedup** with N machines = time with 1 machine ÷ time with N machines
 - **Efficiency** = speedup ÷ N. 100% would be perfect; real clusters are lower.
 
 ### 4.4 What you'll probably see, and why (for your discussion)
 
-- **On small data (books, 50 MB), Hadoop is *slower* than plain Python.** Every job has a fixed overhead of roughly 15–40 seconds: starting JVMs, scheduling, and writing to HDFS. That overhead is bigger than the actual work.
-- **On large data (1 GB and up), adding workers helps.** With 64 MB blocks, 1 GB gives 16 map tasks. One worker runs about 3–4 of them at a time, and three workers run about three times as many.
+- **On small data (books), Hadoop is *slower* than plain Python.** Every job pays for starting JVMs, scheduling, and writing to HDFS, and that overhead is bigger than the actual work. On our cluster the books took 77.5 s on 4 VMs against 4.0 s in plain Python.
+- **On large data (1 GB and up), adding machines helps.** With 64 MB blocks, 1 GB gives 16 map tasks. One machine runs about 3–4 of them at a time, and four machines run about four times as many. We measured a speedup of 2.91× on 4 VMs at 1 GB and 3.11× at 8 GB (all results are in the [README](README.md#results-google-cloud-mean--stdev-of-3-runs)).
 - **The speedup is less than ideal** because of the fixed job overhead, the shuffle (all reducers fetching from all mappers over the network), and the final step having to wait for the slowest task.
 - **On a laptop cluster,** the slowest laptop and the Wi-Fi often set the pace ("stragglers"). Compare the per-task times in the job history page.
 - **The combiner** usually helps noticeably, because word count produces many repeated `word 1` lines that can be added up before the shuffle.
-- **Data locality:** the job page at `:19888` shows "Data-local map tasks". With replication 3, almost every map task reads its block from the local disk.
+- **Data locality:** the job page at `:19888` shows "Data-local map tasks". With a copy of every block on every machine, almost every map task reads its block from the local disk.
 
 ### 4.5 Material to collect for the report
 
@@ -827,13 +826,13 @@ Instead of installing every machine by hand, `gcp/deploy.sh` creates the VMs and
 
 | When | What `startup.sh` does on each VM |
 |---|---|
-| First boot | Installs Java 11 and Python 3, downloads Hadoop 3.4.3 to `/opt/hadoop`, creates the `hadoop` user, installs a shared cluster SSH key, writes the Hadoop config, formats HDFS (master), starts the daemons, and on the master copies in the word-count files, downloads the books, generates `50mb` and `1gb` test data and uploads it all to HDFS |
+| First boot | Installs Java 11 and Python 3, downloads Hadoop 3.4.3 to `/opt/hadoop`, creates the `hadoop` user, installs a shared cluster SSH key, writes the Hadoop config, formats HDFS (master), starts the daemons, and on the master copies in the word-count and experiment scripts, downloads the books and uploads them to HDFS (`experiments.sh` generates the 1/2/4/8 GB data later, one at a time) |
 | Every later boot | Rewrites the config and starts the daemons again, so **stopping and starting the VMs brings the whole cluster back** |
 | VM shutdown | Stops the daemons cleanly (they run as `hadoop-*` systemd services), so HDFS isn't damaged |
 
 > **For your report:** `startup.sh` is the installation process written as code ("infrastructure as code"). Its steps are the same as Stage 2.2–2.6 and Stage 3, and its comments explain each one. You can describe it in the "installation process" section and attach it with your source code.
 
-**Default cluster:** 4 VMs (`master`, `worker1`, `worker2`, `worker3`), each `e2-standard-2` (2 vCPUs, 8 GB RAM, 30 GB disk), Ubuntu 24.04, in Singapore (`asia-southeast1-b`). **All 4 VMs run tasks**: the master runs the NameNode and ResourceManager **and** a DataNode and NodeManager, just like a single-node machine. HDFS keeps **4 copies** of every block, so any VM can process any block from its own disk.
+**Default cluster:** 4 VMs (`master`, `worker1`, `worker2`, `worker3`), each `e2-standard-2` (2 vCPUs, 8 GB RAM, 70 GB disk, enough for the 8 GB dataset), Ubuntu 24.04, in Singapore (`asia-southeast1-b`). **All 4 VMs run tasks**: the master runs the NameNode and ResourceManager **and** a DataNode and NodeManager, just like a single-node machine. HDFS keeps **4 copies** of every block, so any VM can process any block from its own disk.
 
 ### B.1 Before you start
 
@@ -841,7 +840,7 @@ Instead of installing every machine by hand, `gcp/deploy.sh` creates the VMs and
 2. **A project.** Go to [console.cloud.google.com](https://console.cloud.google.com) → project picker at the top → **New project**, for example `cst435-hadoop`. Note its **Project ID**.
 3. **(Recommended) A budget alert.** Go to Billing → Budgets & alerts → Create budget, for example $20 with emails at 50% and 90%.
 
-**Cost:** an `e2-standard-2` costs roughly $0.07–0.08 per hour, so the 4-VM cluster costs about **$0.30 per hour while running**. Stopped VMs cost only their disks (a few cents a day). Always run `./cluster.sh stop` when you finish a session.
+**Cost:** an `e2-standard-2` costs roughly $0.08 per hour, so the 4-VM cluster costs about **$0.33 per hour while running**. The full experiment runs about 35 hours, so about $12. Stopped VMs still pay for their disks (about $1 a day for 4 × 70 GB), so run `./cluster.sh destroy` once the results are downloaded.
 
 ### B.2 Open Cloud Shell and get the kit
 
@@ -901,6 +900,17 @@ The first `gcloud compute ssh` asks to create an SSH key for Cloud Shell. Press 
 
 ### B.4 Run the experiments
 
+**Full experiment (recommended).** From Cloud Shell:
+
+```bash
+./cluster.sh experiment   # starts ~/wordcount/experiments.sh on master in the background
+./cluster.sh progress     # running? last log lines, runs done / failed, free disk
+```
+
+It runs books, 1 GB, 2 GB, 4 GB and 8 GB, one dataset at a time (generate → upload → Hadoop on 1, 2, 3, 4 VMs, 4 VMs + combiner, plain Python, 3 rounds → delete the 1/2/4/8 GB data). That's 90 runs in about 35 hours, and you can close Cloud Shell meanwhile. If it stops, run `./cluster.sh experiment` again: it skips runs already in `results.csv`. Timeline, settings (`RUNS`, `BIG_DATASETS=8gb`, …) and troubleshooting are in [`DEPLOY.md`](DEPLOY.md). Don't run test jobs by hand on the same cluster first, because every run is logged to `results.csv`.
+
+**By hand** (for a quick check or the demo):
+
 ```bash
 ./cluster.sh ssh          # you're now on master as the hadoop user
 ```
@@ -909,8 +919,12 @@ On master:
 
 ```bash
 cd ~/wordcount
-hdfs dfs -ls input                       # input/books, input/50mb and input/1gb are already there
+hdfs dfs -ls input                       # input/books is already there
 cat $HADOOP_CONF_DIR/workers             # master worker1 worker2 worker3
+
+# 1 GB isn't made at boot (experiments.sh makes and deletes it), so make it once for manual runs
+python3 generate_data.py --size-mb 1024 --files 8 --out data/1gb
+hdfs dfs -put data/1gb input/1gb         # once only (see 2.10)
 
 # 1 -> 4 VMs doing the computing. Keep 4 reducers in every run.
 ./set_workers.sh 1 && ./run_wordcount.sh input/1gb 1-vm   4
@@ -919,7 +933,7 @@ cat $HADOOP_CONF_DIR/workers             # master worker1 worker2 worker3
 ./set_workers.sh 4 && ./run_wordcount.sh input/1gb 4-vms  4
 
 # small data (shows Hadoop's fixed overhead), combiner, and plain Python on one VM
-./run_wordcount.sh input/50mb 4-vms-50mb 4
+./run_wordcount.sh input/books 4-vms-books 4
 COMBINER=1 ./run_wordcount.sh input/1gb 4-vms-combiner 4
 ./local_baseline.sh data/1gb plain-python-1vm
 ```
@@ -933,7 +947,7 @@ When you're done, copy the results to Cloud Shell and download them:
 ```bash
 exit                      # leave master
 ./cluster.sh results      # saves results-gcp.csv; then ⋮ > Download in Cloud Shell
-python3 ../wordcount/analyze_results.py results-gcp.csv   # summary table + summary.png for the report
+python3 ../wordcount/analyze_results.py results-gcp.csv   # summary table, summary.png, summary-scaling.png
 ```
 
 ### B.5 Web pages
@@ -948,7 +962,7 @@ This prints the links if you deployed with `ALLOW_UI_FROM=<your IP>/32`. Otherwi
 
 | Command | What it does | Cost afterwards |
 |---|---|---|
-| `./cluster.sh stop` | Stops all VMs; HDFS data is kept | Disks only (cents per day) |
+| `./cluster.sh stop` | Stops all VMs; HDFS data is kept | Disks only (about $1 a day for 4 × 70 GB) |
 | `./cluster.sh start` | Starts them; Hadoop comes back by itself in 1–2 minutes | VMs running again |
 | `./cluster.sh destroy` | Deletes the VMs, disks and firewall rules (asks first) | Nothing |
 

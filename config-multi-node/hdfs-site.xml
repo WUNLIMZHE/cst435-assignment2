@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
 <configuration>
-  <!-- Copies of each block. Set to your number of workers (max 3). With one copy on
-       every worker, any worker can process any block locally (no network reads). -->
+  <!-- Copies of each block. Set to the number of machines in the workers file. With one
+       copy on every machine, any of them can process any block locally (no network reads). -->
   <property>
     <name>dfs.replication</name>
-    <value>3</value>
+    <value>4</value>
   </property>
   <!-- 64 MB blocks (default is 128 MB). Smaller blocks = more map tasks for the
        same file = more parallel work. Keep the SAME value in every experiment. -->
@@ -22,5 +22,10 @@
   <property>
     <name>dfs.datanode.data.dir</name>
     <value>file:///opt/hadoop_data/datanode</value>
+  </property>
+  <!-- Listen on every network interface, so the other machines can connect. -->
+  <property>
+    <name>dfs.namenode.rpc-bind-host</name>
+    <value>0.0.0.0</value>
   </property>
 </configuration>

@@ -2,23 +2,28 @@
 # =============================================================================
 # Manage the Hadoop cluster created by deploy.sh. Run in Cloud Shell, in gcp/.
 #
-#   ./cluster.sh status    VM states and IPs + Hadoop nodes that are alive
-#   ./cluster.sh log       follow the master's startup log ("CLUSTER READY")
-#   ./cluster.sh ssh       open a shell on master as the hadoop user
-#   ./cluster.sh ui        how to open the HDFS / YARN web pages
-#   ./cluster.sh results   copy master's results.csv to Cloud Shell (results-gcp.csv)
-#   ./cluster.sh stop      stop all VMs   (no CPU charges; disks and data kept)
-#   ./cluster.sh start     start all VMs  (Hadoop starts again by itself)
-#   ./cluster.sh destroy   delete the VMs, their disks and the firewall rules
+#   ./cluster.sh status      VM states and IPs + Hadoop nodes that are alive
+#   ./cluster.sh log         follow the master's startup log ("CLUSTER READY")
+#   ./cluster.sh ssh         open a shell on master as the hadoop user
+#   ./cluster.sh experiment  start experiments.sh on master in the background
+#   ./cluster.sh progress    is it running? last log lines, runs done, free disk
+#   ./cluster.sh ui          how to open the HDFS / YARN web pages
+#   ./cluster.sh results     copy master's results.csv to Cloud Shell (results-gcp.csv)
+#   ./cluster.sh stop        stop all VMs   (no CPU charges; disks and data kept)
+#   ./cluster.sh start       start all VMs  (Hadoop starts again by itself)
+#   ./cluster.sh destroy     delete the VMs, their disks and the firewall rules
 # =============================================================================
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 [ -f .deploy.env ] || { echo "No .deploy.env found - run ./deploy.sh first."; exit 1; }
 # shellcheck disable=SC1091
 source .deploy.env
 G=(--project="$PROJECT" --zone="$ZONE")
 
 on_master() { gcloud compute ssh master "${G[@]}" --command "$1"; }
+# Run the script given on standard input on master, as the hadoop user (login shell,
+# so HADOOP_HOME and PATH are set).
+as_hadoop_on_master() { gcloud compute ssh master "${G[@]}" --command 'sudo -u hadoop -H bash -l -s'; }
 
 case "${1:-}" in
   status)
@@ -32,6 +37,47 @@ case "${1:-}" in
     ;;
   ssh)
     gcloud compute ssh master "${G[@]}" -- -t sudo -iu hadoop
+    ;;
+  experiment)
+    # Started with setsid + nohup and no terminal attached, so it keeps running
+    # after this command returns and after you close Cloud Shell.
+    as_hadoop_on_master <<'EOF'
+cd ~/wordcount || { echo "~/wordcount not found - is the cluster ready? (./cluster.sh log)"; exit 1; }
+[ -x experiments.sh ] || { echo "experiments.sh is missing on master"; exit 1; }
+if pgrep -u hadoop -f 'experiments\.sh$' >/dev/null; then
+  echo "The experiment is already running. Check it with: ./cluster.sh progress"
+  exit 0
+fi
+setsid nohup ./experiments.sh >> experiments.log 2>&1 < /dev/null &
+sleep 3
+if pgrep -u hadoop -f 'experiments\.sh$' >/dev/null; then
+  echo "Experiment started on master (log: ~/wordcount/experiments.log)."
+  echo "You can close Cloud Shell. Check it with: ./cluster.sh progress"
+else
+  echo "It stopped straight away. Last lines of the log:"; tail -n 20 experiments.log
+fi
+EOF
+    ;;
+  progress)
+    as_hadoop_on_master <<'EOF'
+cd ~/wordcount 2>/dev/null || { echo "~/wordcount not found"; exit 1; }
+if pgrep -u hadoop -f 'experiments\.sh$' >/dev/null; then
+  echo "Experiment: RUNNING"
+else
+  echo "Experiment: NOT running (finished, stopped, or not started yet)"
+fi
+echo
+echo "---- last lines of experiments.log ----"
+tail -n 12 experiments.log 2>/dev/null || echo "(no log yet)"
+echo
+if [ -f results.csv ]; then
+  awk -F, 'NR>1 { t++; if ($9 == "ok") ok++ }
+           END  { printf "Runs logged: %d   ok: %d   failed: %d   (default plan: 90 ok runs)\n", t, ok, t - ok }' results.csv
+else
+  echo "No results.csv yet"
+fi
+echo "Free disk on master: $(df -h --output=avail / | tail -n1 | tr -d ' ')"
+EOF
     ;;
   ui)
     ip=$(gcloud compute instances describe master "${G[@]}" \
@@ -65,7 +111,8 @@ EOF
   stop)
     # shellcheck disable=SC2086
     gcloud compute instances stop $ALL_NODES "${G[@]}"
-    echo "Stopped. You now pay only for the disks (a few cents a day)."
+    echo "Stopped. You now pay only for the disks (about \$1 a day for 4 x 70 GB)."
+    echo "When you have your results, delete everything with: ./cluster.sh destroy"
     ;;
   start)
     # shellcheck disable=SC2086
@@ -85,7 +132,7 @@ EOF
     echo "Everything deleted. (The SSH key in .keys/ is kept for the next deploy.)"
     ;;
   *)
-    sed -n '3,13p' "$0"
+    sed -n '3,15p' "$0"
     exit 1
     ;;
 esac

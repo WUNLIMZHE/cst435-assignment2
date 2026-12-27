@@ -24,18 +24,19 @@
     <name>mapreduce.reduce.env</name>
     <value>HADOOP_MAPRED_HOME=/opt/hadoop</value>
   </property>
-  <!-- Memory per task (MB). Small values let more tasks run at the same time. -->
+  <!-- Memory per task (MB), the same as on the Google Cloud cluster.
+       On machines with only 4 GB RAM use 512. -->
   <property>
     <name>yarn.app.mapreduce.am.resource.mb</name>
-    <value>512</value>
+    <value>1024</value>
   </property>
   <property>
     <name>mapreduce.map.memory.mb</name>
-    <value>512</value>
+    <value>1024</value>
   </property>
   <property>
     <name>mapreduce.reduce.memory.mb</name>
-    <value>512</value>
+    <value>1024</value>
   </property>
   <!-- Job history server runs on the master. -->
   <property>

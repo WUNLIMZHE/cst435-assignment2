@@ -4,6 +4,11 @@
     <name>yarn.resourcemanager.hostname</name>
     <value>master</value>
   </property>
+  <!-- Listen on every network interface, so the other machines can connect. -->
+  <property>
+    <name>yarn.resourcemanager.bind-host</name>
+    <value>0.0.0.0</value>
+  </property>
   <!-- Needed so reducers can fetch map output (the "shuffle"). -->
   <property>
     <name>yarn.nodemanager.aux-services</name>
@@ -15,12 +20,13 @@
   </property>
 
   <!-- How much of this machine YARN may use for tasks.
-       2048 MB / 512 MB per task = about 4 tasks at once.
+       4096 MB / 1024 MB per task = about 4 tasks at once (needs 8 GB RAM;
+       on 4 GB machines use 2048 here and 512 per task in mapred-site.xml).
        IMPORTANT: use the SAME values on every node in every experiment,
        so "1 node vs 3 nodes" is a fair comparison. -->
   <property>
     <name>yarn.nodemanager.resource.memory-mb</name>
-    <value>2048</value>
+    <value>4096</value>
   </property>
   <property>
     <name>yarn.nodemanager.resource.cpu-vcores</name>
@@ -32,7 +38,7 @@
   </property>
   <property>
     <name>yarn.scheduler.maximum-allocation-mb</name>
-    <value>2048</value>
+    <value>4096</value>
   </property>
 
   <!-- Don't kill tasks for memory over-use. Fine for a lab cluster; avoids
