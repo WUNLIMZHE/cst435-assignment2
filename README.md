@@ -34,7 +34,7 @@ A word-count program written in Python and run on Hadoop 3.4.3 through **Hadoop 
 │   └── README.md
 ├── config-single-node/       # Hadoop *-site.xml for one machine (GUIDE.md Stage 2)
 ├── config-multi-node/        # same settings as the Google Cloud cluster, for building one by hand
-├── results-gcp.csv           # every run on the Google Cloud cluster (90 successful, 3 failed and retried)
+├── results.csv               # every run on the Google Cloud cluster (90 successful, 3 failed and retried)
 ├── summary-gcp.csv           # per-configuration mean / stdev / speedup / efficiency / vs Python (from analyze_results.py)
 ├── summary-gcp.png           # job time against number of VMs, one panel per dataset
 └── summary-gcp-scaling.png   # job time and parallel efficiency against data size
@@ -107,7 +107,7 @@ Only one thing changes at a time: the number of VMs running tasks (`set_workers.
 - **Speedup(N)** = T(1 VM) ÷ T(N VMs), **Efficiency(N)** = Speedup(N) ÷ N
 
 ```bash
-python3 wordcount/analyze_results.py results-gcp.csv --out summary-gcp
+python3 wordcount/analyze_results.py results.csv --out summary-gcp
 # table + summary-gcp.csv; with matplotlib also summary-gcp.png (per dataset)
 # and summary-gcp-scaling.png (job time and parallel efficiency against data size)
 ```
@@ -139,7 +139,7 @@ Speedup and efficiency are relative to Hadoop on 1 VM. "vs Python" is plain-Pyth
 
 ![Job time and parallel efficiency against data size](summary-gcp-scaling.png)
 
-Raw runs: [`results-gcp.csv`](results-gcp.csv); summary: [`summary-gcp.csv`](summary-gcp.csv). The raw file has 93 rows: 90 successful runs plus 3 `FAILED` attempts (round 3 of 4 GB on 2, 3 and 4 VMs). Those three were run again after the 8 GB runs, and the averages use successful runs only.
+Raw runs: [`results.csv`](results.csv); summary: [`summary-gcp.csv`](summary-gcp.csv). The raw file has 93 rows: 90 successful runs plus 3 `FAILED` attempts (round 3 of 4 GB on 2, 3 and 4 VMs). Those three were run again after the 8 GB runs, and the averages use successful runs only.
 
 **Correctness.** The books corpus has 2,182,044 words, 43,825 distinct; top ten: the (133,602), and (95,442), of (71,269), to (48,057), a (33,944), in (33,562), i (29,134), that (28,434), he (25,566), it (21,875). The sorted 4-VM Hadoop output and the plain pipeline's output are identical (`diff`).
 
