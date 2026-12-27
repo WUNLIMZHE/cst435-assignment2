@@ -1,2 +1,0 @@
-timestamp,label,active_nodes,input,input_mb,reducers,combiner,seconds,status
-2026-12-04 18:29:59,single-node-books,1,input/books,0.0,2,0,68.7,ok

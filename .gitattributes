@@ -6,7 +6,6 @@
 *.xml       text eol=lf
 *.yml       text eol=lf
 *.md        text eol=lf
-Dockerfile  text eol=lf
 workers     text eol=lf
 *.example   text eol=lf
 *.png       binary

@@ -1,14 +1,13 @@
 # CST435 Assignment 2: Python MapReduce Word Count on Hadoop
 
-A word-count program written in Python and run on Hadoop 3.4.3 through **Hadoop Streaming**. We ran it in two environments and compared it against plain Python:
+A word-count program written in Python and run on Hadoop 3.4.3 through **Hadoop Streaming**. We ran it on a Google Cloud cluster and compared it against plain Python:
 
 1. **Plain Python**: `mapper | sort | reducer` on one machine, with no Hadoop
-2. **Single-node Hadoop**: a Windows laptop running Ubuntu 24.04 in WSL2
-3. **Four-VM Hadoop cluster on Google Cloud**: `master` + `worker1..3`, created by one script (`gcp/deploy.sh`) and installed automatically by VM startup scripts
+2. **Hadoop on Google Cloud, using 1, 2, 3 or 4 VMs**: `master` + `worker1..3`, created by one script (`gcp/deploy.sh`) and installed automatically by VM startup scripts
 
 **Stack:** Ubuntu 24.04, Hadoop 3.4.3, OpenJDK 11, Python 3.
 
-> The full step-by-step instructions are in **[GUIDE.md](GUIDE.md)**: WSL2 setup, single-node install, multi-node cluster, the Google Cloud deployment (Appendix B), troubleshooting, and a command cheat sheet. This README is the short overview.
+> The full step-by-step instructions are in **[GUIDE.md](GUIDE.md)**: the Google Cloud deployment (Appendix A), installing by hand on one or several VMs, troubleshooting, and a command cheat sheet. This README is the short overview.
 
 ---
 
@@ -33,10 +32,8 @@ A word-count program written in Python and run on Hadoop 3.4.3 through **Hadoop 
 │   ├── startup.sh            # VM startup script: installs, configures and starts Hadoop on every boot
 │   ├── cluster.sh            # status / log / ssh / experiment / progress / ui / results / stop / start / destroy
 │   └── README.md
-├── config-single-node/       # Hadoop *-site.xml for the laptop single node
+├── config-single-node/       # Hadoop *-site.xml for one machine (GUIDE.md Stage 2)
 ├── config-multi-node/        # same settings as the Google Cloud cluster, for building one by hand
-├── docker/                   # alternative: 1 master + 3 workers in containers
-├── results.csv               # single-node (laptop) run
 ├── results-gcp.csv           # every run on the Google Cloud cluster (90 successful, 3 failed and retried)
 ├── summary-gcp.csv           # per-configuration mean / stdev / speedup / efficiency / vs Python (from analyze_results.py)
 ├── summary-gcp.png           # job time against number of VMs, one panel per dataset
@@ -54,7 +51,6 @@ A word-count program written in Python and run on Hadoop 3.4.3 through **Hadoop 
 
 | Environment | Machines | Hardware | Software |
 |---|---|---|---|
-| Laptop, single node | 1 | Windows 11, 8 GB RAM; WSL2 limited to 6 GB / 6 CPUs | Ubuntu 24.04 (WSL2), OpenJDK 11, Hadoop 3.4.3 |
 | Google Cloud cluster | 4 VMs: `master`, `worker1..3` | `e2-standard-2` (2 vCPU, 8 GB RAM, 70 GB balanced disk) each, zone `asia-southeast1-b` | Ubuntu 24.04 LTS, OpenJDK 11, Hadoop 3.4.3 |
 
 The master also runs a DataNode and NodeManager, so all four VMs store data and run tasks. Main cluster settings: `dfs.replication=4` (every VM holds every block), 64 MB blocks, 4096 MB / 2 vcores of YARN memory per node, 1024 MB per task, 4 reducers per job. Four `e2-standard-2` VMs (8 vCPUs) is the free-trial limit; the cluster costs about US$0.33/hour while running.
@@ -99,15 +95,7 @@ gcloud config set project <YOUR_PROJECT_ID>
 ./cluster.sh destroy     # delete the VMs and disks when you're done
 ```
 
-See [DEPLOY.md](DEPLOY.md) for the step-by-step run and GUIDE.md Appendix B for details. **Never commit `gcp/.keys/`** — it holds the cluster's private SSH key (already in `.gitignore`).
-
-### Single node (laptop / WSL2)
-
-```bash
-bash install_hadoop.sh && source ~/.bashrc    # as the hadoop user, not with sudo
-# copy config-single-node/*.xml into $HADOOP_HOME/etc/hadoop/, format HDFS, start daemons (GUIDE.md Stage 2)
-cd wordcount && ./run_wordcount.sh input/books single-node-books 2
-```
+See [DEPLOY.md](DEPLOY.md) for the step-by-step run and GUIDE.md Appendix A for details. **Never commit `gcp/.keys/`** — it holds the cluster's private SSH key (already in `.gitignore`).
 
 ## Performance experiment
 
@@ -151,7 +139,7 @@ Speedup and efficiency are relative to Hadoop on 1 VM. "vs Python" is plain-Pyth
 
 ![Job time and parallel efficiency against data size](summary-gcp-scaling.png)
 
-Raw runs: [`results-gcp.csv`](results-gcp.csv); summary: [`summary-gcp.csv`](summary-gcp.csv). The raw file has 93 rows: 90 successful runs plus 3 `FAILED` attempts (round 3 of 4 GB on 2, 3 and 4 VMs). Those three were run again after the 8 GB runs, and the averages use successful runs only. The laptop single-node books run (68.7 s, 2 reducers) is in [`results.csv`](results.csv).
+Raw runs: [`results-gcp.csv`](results-gcp.csv); summary: [`summary-gcp.csv`](summary-gcp.csv). The raw file has 93 rows: 90 successful runs plus 3 `FAILED` attempts (round 3 of 4 GB on 2, 3 and 4 VMs). Those three were run again after the 8 GB runs, and the averages use successful runs only.
 
 **Correctness.** The books corpus has 2,182,044 words, 43,825 distinct; top ten: the (133,602), and (95,442), of (71,269), to (48,057), a (33,944), in (33,562), i (29,134), that (28,434), he (25,566), it (21,875). The sorted 4-VM Hadoop output and the plain pipeline's output are identical (`diff`).
 

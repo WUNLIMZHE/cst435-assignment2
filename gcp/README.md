@@ -19,6 +19,6 @@ gcloud config set project <YOUR_PROJECT_ID>
 | `startup.sh` | The VMs' startup script ("user data"): runs on every boot, installs and starts Hadoop, installs the word-count and experiment scripts |
 | `cluster.sh` | `status`, `log`, `ssh`, `experiment`, `progress`, `ui`, `results`, `stop`, `start`, `destroy` |
 
-Full instructions: **[`../DEPLOY.md`](../DEPLOY.md)** (step by step, timeline, troubleshooting) and **Appendix B** of `../GUIDE.md`.
+Full instructions: **[`../DEPLOY.md`](../DEPLOY.md)** (step by step, timeline, troubleshooting) and **Appendix A** of `../GUIDE.md`.
 
 **Never commit `.keys/`**: it holds the cluster's private SSH key (already in `.gitignore`).
